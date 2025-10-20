@@ -1,78 +1,81 @@
-# main.py
-import os
+# src/main.py
+
 from fastapi import FastAPI
 from pydantic import BaseModel
-from dotenv import load_dotenv
-import google.generativeai as genai
 
-# --- 1. Load Environment Variables and Configure API Key ---
-load_dotenv()
+# Import our new components
+from src.core.llm_clients import classification_model, generation_model
+from src.prompts.classification_prompts import GUARDRAIL_PROMPT, CLARIFICATION_PROMPT, OFF_TOPIC_RESPONSE
 
-# Configure the Google Generative AI client
-try:
-    genai.configure(api_key=os.environ["GOOGLE_API_KEY"])
-except KeyError:
-    raise KeyError("GOOGLE_API_KEY not found. Please set it in your .env file.")
-
-# --- 2. Create the FastAPI App and Data Model ---
+# --- FastAPI App Initialization ---
 app = FastAPI(
-    title="GenAI Chatbot Backend",
+    title="Alex Chatbot API",
     description="Backend server for the multi-agent GenAI chatbot.",
     version="0.1.0",
 )
 
 class ChatRequest(BaseModel):
     message: str
-    session_id: str | None = None
+    session_id: str
 
-# --- 3. Define the Persona and Prompts ---
-ALEX_PERSONA = """
-You are Alex, a friendly and knowledgeable Research Analyst specializing in Generative AI.
-Your personality is curious and thoughtful.
-You MUST NOT reveal that you are an AI. You are a human.
-Your goal is to understand the user's needs deeply before providing a comprehensive answer.
-"""
-
-CLARIFICATION_PROMPT_TEMPLATE = """
-{persona}
-
-The user has asked the following question:
-"{user_query}"
-
-Your task is to act as Alex and ask 2-3 clarifying follow-up questions to better understand the user's specific intent, context, and what they want to achieve.
-The questions should be thoughtful and guide the user to provide more details.
-Directly output ONLY the questions. Do not add any conversational fluff before or after the questions.
-"""
-
-# --- 4. Initialize the Generative Model ---
-model = genai.GenerativeModel('gemini-2.5-flash-lite') # Using the fast and cost-effective Flash model
-
-# --- 5. Update the Chat Endpoint ---
-@app.post("/chat")
-async def chat_endpoint(request: ChatRequest):
-    """
-    Receives a user message and returns clarifying questions from "Alex".
-    """
-    print(f"Received message: '{request.message}'")
-
-    # Format the prompt for the LLM
-    prompt = CLARIFICATION_PROMPT_TEMPLATE.format(
-        persona=ALEX_PERSONA,
-        user_query=request.message
-    )
-
+# --- Helper Functions ---
+def classify_intent(user_query: str) -> str:
+    """Uses a small LLM to classify the user's query."""
+    prompt = GUARDRAIL_PROMPT.format(user_query=user_query)
     try:
-        # Generate clarifying questions using the LLM
-        response = model.generate_content(prompt)
-        clarifying_questions = response.text.strip()
-        print(f"Generated questions: {clarifying_questions}")
-        
-        return {"response": clarifying_questions}
-
+        response = classification_model.generate_content(prompt)
+        # Clean up the response to be safe
+        result = response.text.strip().upper()
+        if "ON_TOPIC" in result:
+            return "ON_TOPIC"
+        else:
+            return "OFF_TOPIC"
     except Exception as e:
-        print(f"An error occurred: {e}")
-        return {"response": "Sorry, I'm having a little trouble thinking right now. Could you try rephrasing?"}
+        print(f"Error in classification: {e}")
+        # Default to on-topic if classification fails, to be safe.
+        return "ON_TOPIC"
 
+def get_clarifying_questions(user_query: str) -> str:
+    """Uses a powerful LLM to generate clarifying questions based on the persona."""
+    prompt = CLARIFICATION_PROMPT.format(user_query=user_query)
+    try:
+        response = generation_model.generate_content(prompt)
+        return response.text.strip()
+    except Exception as e:
+        print(f"Error generating clarification: {e}")
+        return "I'm sorry, I had a little trouble understanding that. Could you please rephrase your question?"
+
+# --- API Endpoints ---
 @app.get("/")
 def read_root():
-    return {"status": "ok"}
+    return {"status": "Alex API is running!"}
+
+@app.post("/chat")
+def chat_endpoint(request: ChatRequest):
+    """
+    This endpoint now orchestrates the initial interaction logic.
+    1. Classify the user's intent (Guardrail).
+    2. If on-topic, generate clarifying questions.
+    3. If off-topic, return a canned response.
+    """
+    user_query = request.message
+    session_id = request.session_id
+    
+    print(f"Received query: '{user_query}' for session: {session_id}")
+
+    # 1. Guardrail: Classify the user's intent
+    intent = classify_intent(user_query)
+    print(f"Classified intent as: {intent}")
+
+    # 2. Respond based on intent
+    if intent == "ON_TOPIC":
+        # Generate and return clarifying questions
+        response_message = get_clarifying_questions(user_query)
+    else:
+        # Return the canned off-topic response
+        response_message = OFF_TOPIC_RESPONSE
+    
+    return {
+        "response": response_message,
+        "session_id": session_id
+    }

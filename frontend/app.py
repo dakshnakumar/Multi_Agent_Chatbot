@@ -1,6 +1,7 @@
 # app.py
 import streamlit as st
 import requests
+import uuid
 
 # --- Page Configuration ---
 st.set_page_config(
@@ -19,6 +20,10 @@ st.caption("I'm Alex, a research analyst specializing in Generative AI. Ask me a
 # --- Session State for Chat History ---
 if "messages" not in st.session_state:
     st.session_state.messages = []
+
+# Generate a unique session ID if it doesn't exist
+if 'session_id' not in st.session_state:
+    st.session_state.session_id = str(uuid.uuid4())
 
 # --- Display Prior Chat Messages ---
 for message in st.session_state.messages:
@@ -41,7 +46,7 @@ if prompt := st.chat_input("What would you like to know?"):
             # Call the backend API
             api_response = requests.post(
                 BACKEND_URL,
-                json={"message": prompt, "session_id": "test_session"}
+                json={"message": prompt, "session_id": st.session_state.session_id}
             )
             api_response.raise_for_status() # Raise an exception for bad status codes
 

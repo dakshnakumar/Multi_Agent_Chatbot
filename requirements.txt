@@ -1,0 +1,20 @@
+# Backend
+fastapi
+uvicorn[standard]
+python-dotenv
+requests
+
+# Frontend
+streamlit
+
+# AI & Data
+langchain
+google-generativeai
+qdrant-client
+sentence-transformers # A good default for embeddings
+
+# Web Scraping
+serpapi-python-client
+
+# Evaluation (for later)
+ragas

@@ -1,0 +1,23 @@
+# This tells Docker Compose which version of the syntax to use.
+version: '3.8'
+
+# This is where we define all the services (containers) our app needs.
+services:
+  # We are defining a single service and naming it 'qdrant'.
+  qdrant:
+    # Use the same image you used before. 'latest' is implied but good to have.
+    image: qdrant/qdrant:latest
+    
+    # Give the container a consistent, friendly name.
+    container_name: alex_qdrant_db
+    
+    # This section maps the ports, just like your '-p' flags.
+    # Format is "HOST_PORT:CONTAINER_PORT"
+    ports:
+      - "6333:6333" # For the gRPC/API
+      - "6334:6334" # For the Web UI
+      
+    # This section maps the local storage, just like your '-v' flag.
+    # It makes sure your data persists even if you remove the container.
+    volumes:
+      - ./qdrant_storage:/qdrant/storage
